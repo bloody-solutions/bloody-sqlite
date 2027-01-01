@@ -4,7 +4,7 @@ A SQLite library and CLI written in [Blood](https://github.com/anomalyco/blood).
 
 ## Try it
 
-Grab the Linux x64 build from a [successful CI run](https://github.com/bloody-solutions/bloody-sqlite/actions/workflows/check.yml) and extract both archives. Or install Blood 0.0.30, Git and Clang 19 and run the following from the repository root.
+Grab the Linux x64 build from a [successful CI run](https://github.com/bloody-solutions/bloody-sqlite/actions/workflows/check.yml) and extract the ZIP, then the Linux tar archive. Or install Blood 0.0.30, Git and Clang 19 and run the following from the repository root.
 
 ```sh
 blood pkg lock
@@ -44,3 +44,11 @@ For several statements on one connection use `bloody_db.open`, `bloody_db.run` a
 ## Compatibility
 
 Blood's engine supports a subset of SQLite 3 SQL and file formats. Check [its limits](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/bsqlite/README.md#file-format-and-sql-support) before editing files. Work on a backup first.
+
+## Version and platforms
+
+The CLI and library share SemVer 0.1.0. The CLI targets Linux x86-64. The library ships once as platform-independent Blood source. CI builds on Ubuntu 24.04 x86-64. Run `make -j2 check` on that host with the tools above and Make. Install sqlite3 for [benchmarks](BENCHMARKS.md).
+
+- Public CLI syntax is `bloody-sqlite [--header] [--csv] [--read-only] [--tables|--schema|--script] DB [SQL]`. The options, output and exit codes above are part of the interface. Use `--help` or `--version` without a database.
+- The public `bloody_db` API comprises `open`, `run`, `query`, `identifier`, `display` and `Table` with its fields `columns`, `rows`, `more` and `changes`.
+- For a release, tag a tested commit with `v` and the manifest version. CI checks the tag and binary, tests the tagged code and publishes both archives only on success. Never move a published tag.
