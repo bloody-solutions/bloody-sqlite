@@ -1,6 +1,8 @@
 BINARY := bloody-sqlite
+VERSION := $(shell awk -F'"' '/^[[:space:]]*version:/ {print $$2}' cli/package.blood)
+ARCHIVE := $(BINARY)-$(VERSION)-linux-x86_64.tar.gz
 
-.PHONY: all lock build check lines types test bench ci package smoke
+.PHONY: version all lock build check lines types test bench ci package smoke
 all: build
 
 lock:
@@ -18,7 +20,7 @@ types: lock
 test: lock
 	blood test --engine native
 
-check: lines types test build smoke
+check: lines types test build version smoke
 
 smoke: build
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
@@ -42,5 +44,14 @@ bench: check
 
 ci: bench
 
-package: build
-	tar -czf $(BINARY)-linux-x64.tar.gz $(BINARY)
+version: build
+	test -n "$(VERSION)"
+	test "$$(./$(BINARY) --version)" = "$(BINARY) $(VERSION)"
+	test "$(VERSION)" = "$$(awk -F'"' '/^[[:space:]]*version:/ {print $$2}' lib/package.blood)"
+	@if [ "$$GITHUB_REF_TYPE" = tag ]; then test "$$GITHUB_REF_NAME" = "v$(VERSION)"; fi
+
+package: version smoke
+	test "$$(uname -sm)" = "Linux x86_64"
+	file ./$(BINARY) | grep -q 'ELF 64-bit.*x86-64'
+	git archive --prefix=bloody-db-$(VERSION)/ -o bloody-db-$(VERSION)-source.tar.gz HEAD:lib
+	tar -czf $(ARCHIVE) $(BINARY)
