@@ -1,0 +1,34 @@
+namespace bloody_sqlite
+
+fn csv_field(s: str) -> str {
+    if !(s.contains(",") || s.contains("\"") || s.contains("\r") || s.contains("\n")) { return s.clone() }
+    let escaped = std.text.replace(s, "\"", "\"\"")
+    "\"$escaped\""
+}
+
+fn print_row(fields: Vec<str>, csv: bool) needs { std.sys.Stdio } fails { bsqlite.Error } {
+    let line = std.bytes.Bytes.new()
+    for i in 0..fields.len() {
+        if i > 0 { line.push_str(if csv { "," } else { "\t" }) }
+        if csv { line.push_str(csv_field(fields[i])) } else { line.push_str(fields[i]) }
+    }
+    line.push_str(if csv { "\r\n" } else { "\n" })
+    let ok = try { std.sys.Stdio.write_out_or_broken_pipe(line.view_of())? } catch { _ => fail bsqlite.Error.Io }
+    if !ok { fail bsqlite.Error.BrokenPipe }
+}
+
+fn run_query(path: str, sql: str, read_only: bool, csv: bool, header: bool)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { bsqlite.Error } {
+    let result = bloody_db.query(path, sql, read_only, [], std.u64.MAX)?
+    if header && result.columns.len() > 0 { print_row(result.columns, csv)? }
+    for row in result.rows {
+        let fields: Vec<str> = []
+        for value in row { fields.push(bloody_db.display(value, if csv { "" } else { "NULL" })) }
+        print_row(fields, csv)?
+    }
+}
+
+test "CSV quotes commas, newlines and double quotes" {
+    assert csv_field("Dublin") == "Dublin"
+    assert csv_field("a,\"b\"\n") == "\"a,\"\"b\"\"\n\""
+}
