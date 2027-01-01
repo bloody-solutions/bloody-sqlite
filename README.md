@@ -1,8 +1,19 @@
 # bloody-sqlite
 
-A SQLite library and CLI written in [Blood](https://github.com/anomalyco/blood). The [desktop browser](https://github.com/bloody-solutions/bloody-sqlite-browser) uses the same library. Both run on Blood's [bsqlite engine](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/bsqlite/README.md).
+A SQLite library and CLI written in [Blood](https://github.com/anomalyco/blood). The [desktop and web browser](https://github.com/bloody-solutions/bloody-sqlite-browser) uses the same library. Both run on Blood's [bsqlite engine](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/bsqlite/README.md).
 
 ## Try it
+
+[Try SELECT 6 * 7 in your browser](https://bloody-solutions.github.io/bloody-sqlite-browser/play/?example=answer). Choose **Run read-only** to get 42, then edit the query and run it again. The WebAssembly app runs SQL locally. Shell commands and CLI flags below need the terminal.
+
+[Create a notes table in the playground](https://bloody-solutions.github.io/bloody-sqlite-browser/play/?example=notes) with **Run on copy**. Confirm the change and run the following statements one at a time. Use **Download copy** to keep your database.
+
+```sql
+INSERT INTO notes(title) VALUES('Dublin, IE');
+SELECT * FROM notes;
+```
+
+## Run the CLI
 
 Grab the Linux x64 build from a [successful CI run](https://github.com/bloody-solutions/bloody-sqlite/actions/workflows/check.yml) and extract the ZIP, then the Linux tar archive. Or install Blood 0.0.30, Git and Clang 19 and run the following from the repository root.
 
