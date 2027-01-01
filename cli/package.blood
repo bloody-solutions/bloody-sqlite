@@ -1,0 +1,9 @@
+Package {
+    name: "bloody_sqlite"
+    version: "0.1.0"
+    entry: "bloody_sqlite.main"
+    deps: [
+        Dep { name: "bloody_db", caps: [.Clock, .Fs, .Random, .Stdio] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+    ]
+}
