@@ -2,24 +2,37 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  native:
+  checks:
+    uses: bloody-solutions/.github/.github/workflows/blood.yml@357cd0dec71b4e43fe01235b5e11a9a78c92e656
+    with:
+      target: ci
+      packages: sqlite3
+      cache-packages: true
+      parallel: true
+
+  package:
+    needs: checks
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       BLOOD_CC: /usr/bin/clang-19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install Clang
+      - name: Install Clang for the Linux archive
         run: |
           if ! command -v clang-19; then
             sudo apt-get update -qq
@@ -28,24 +41,7 @@ jobs:
       - uses: anomalyco/blood/.github/actions/setup-blood@c28f09053cb2fdabfd3bd6ee6aa8222ad3614309
         with:
           cache-packages: true
-      - name: Check packages
-        run: |
-          blood pkg lock
-          blood check
-      - name: Run native tests
-        run: blood test --engine native
-      - name: Build CLI and exercise disk access
-        run: |
-          blood build bloody_sqlite.main --release -o ./bloody-sqlite
-          db="$RUNNER_TEMP/notes.db"
-          ./bloody-sqlite --script "$db" "CREATE TABLE notes(title TEXT); INSERT INTO notes VALUES('Dublin, IE');"
-          test "$(./bloody-sqlite --tables "$db")" = notes
-          test "$(./bloody-sqlite --read-only "$db" 'SELECT title FROM notes')" = 'Dublin, IE'
-          if ./bloody-sqlite --read-only "$db" 'DELETE FROM notes'; then exit 1; fi
-          printf 'SELECT count(*) FROM notes' | ./bloody-sqlite "$db" | grep -Fx 1
-          ./bloody-sqlite --csv --header "$db" 'SELECT title FROM notes' > actual.csv
-          printf 'title\r\n"Dublin, IE"\r\n' | cmp - actual.csv
-          tar -czf bloody-sqlite-linux-x64.tar.gz bloody-sqlite
+      - run: make -j2 package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: bloody-sqlite-linux-x64

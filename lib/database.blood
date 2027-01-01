@@ -34,80 +34,6 @@ pub fn identifier(name: str) -> str {
     "\"$escaped\""
 }
 
-fn retain(value: bsqlite.OwnedVal) -> bsqlite.OwnedVal {
-    match value {
-        .Null => .Null
-        .Int(n) => .Int(n)
-        .Real(n) => .Real(n)
-        .Text(bytes) => .Text(bytes.clone())
-        .Blob(bytes) => .Blob(bytes.clone())
-    }
-}
-
-fn drain(mut db: bsqlite.Database, mut st: bsqlite.Statement, params: [bsqlite.OwnedVal], limit: u64) -> Table
-    needs { std.sys.Fs } fails { bsqlite.Error } {
-    if params.len() != st.parameter_count().to_u64() { fail bsqlite.Error.Usage }
-    for i in 0u64..params.len() { st.bind((i + 1).to_u32(), params[i])? }
-    let result = Table {}
-    let step = st.step(mut db)?
-    let count = st.column_count()
-    for col in 0u32..count {
-        let name = std.text.from_utf8_lossy(st.column_name(col)?)
-        result.columns.push(move name)
-    }
-    while step is .Row {
-        if result.rows.len() < limit {
-            let row: Vec<bsqlite.OwnedVal> = []
-            for col in 0u32..count { row.push(retain(st.column(col)?)) }
-            result.rows.push(move row)
-        } else {
-            // Finish even a truncated RETURNING statement before reporting success.
-            result.more = true
-        }
-        step = st.step(mut db)?
-    }
-    result.changes = db.changes()
-    result
-}
-
-fn same_owner(ok: bool) requires ok {}
-
-fn check_end(move end: bsqlite.StatementEnd) fails { bsqlite.Error } {
-    match move end {
-        .Closed => ()
-        .Failed(err) => fail err
-        .WrongOwner(child) => {
-            // Our statement never leaves the function that prepared it.
-            let _: () = loop (st: bsqlite.Statement = move child) {
-                match move bsqlite.Statement.release_closed(move st) {
-                    .None => break
-                    .Some(live) => { same_owner(false); continue(move live) }
-                }
-            }
-            fail bsqlite.Error.Usage
-        }
-    }
-}
-
-/// Run exactly one statement. Limit controls retained rows, including RETURNING rows.
-pub fn run(mut db: bsqlite.Database, sql: str, params: [bsqlite.OwnedVal], limit: u64) -> Table
-    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error } {
-    if sql.trim() == "" || sql.contains("\0") { fail bsqlite.Error.Usage }
-    db.set_clock_wall_ns(std.sys.Clock.wall().ns)
-    let st = db.prepare(sql)?
-    let result = try drain(mut db, mut st, params, limit)
-    match move result {
-        .Err(err) => {
-            check_end(bsqlite.Statement.cancel(move st, mut db))?
-            fail err
-        }
-        .Ok(table) => {
-            check_end(bsqlite.Statement.finish(move st, mut db))?
-            table
-        }
-    }
-}
-
 /// Open, run one statement and close. An unfinished transaction is an error.
 pub fn query(path: str, sql: str, read_only: bool, params: [bsqlite.OwnedVal], limit: u64) -> Table
     needs { std.sys.Fs, std.sys.Random, std.sys.Clock } fails { bsqlite.Error } {
@@ -145,20 +71,4 @@ test "quoted names, storage types and binary literals" {
     assert display(.Null, "NULL") == "NULL"
     assert display(.Blob([0, 15, 255]), "") == "X'000FFF'"
     assert display(.Text([65, 66]), "") == "AB"
-}
-
-test "bind data, drain writes and distinguish empty results" {
-    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
-        let db = open(":memory:", false)?
-        defer bsqlite.Database.close(move db)
-        let _ = run(mut db, "CREATE TABLE t(id INTEGER PRIMARY KEY, label TEXT)", [], 0)?
-        let params: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text("O'Brien")]
-        let inserted = run(mut db, "INSERT INTO t(label) VALUES (?1), (?1) RETURNING id", params.view_of(), 1)?
-        assert inserted.more && inserted.rows.len() == 1
-        let items = run(mut db, "SELECT label FROM t ORDER BY id", [], 20)?
-        assert items.rows.len() == 2 && display(items.rows[0][0], "") == "O'Brien"
-        let empty = run(mut db, "SELECT label FROM t WHERE 0", [], 5)?
-        assert empty.rows.len() == 0 && empty.columns[0] == "label"
-        assert (try run(mut db, "SELECT ?", [], 1)) is .Err(.Usage)
-    }
 }
