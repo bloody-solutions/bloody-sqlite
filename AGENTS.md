@@ -1,10 +1,14 @@
-# bloody-sqlite
+- Before starting work, read and follow the [Bloody Solutions guidelines](https://github.com/bloody-solutions/.github/blob/main/AGENTS.md).
+- If offline, use `AGENTS.md` from a local clone of `bloody-solutions/.github`.
 
-Follow the [Bloody Solutions guide](https://github.com/bloody-solutions/.github/blob/main/AGENTS.md). Use Blood throughout the application, tests and benchmarks. Keep each file at or below 100 lines, including blank lines and comments.
+## Build and test
 
-## Build and verify
+- Use Blood 0.0.30. See [README.md](README.md) for platform dependencies.
+- Run `blood pkg lock` and `blood check` from the repository root.
+- Run `blood test --engine native`. Use temporary databases for tests.
+- Build with `blood build bloody_sqlite.main --release -o ./bloody-sqlite`.
 
-Use Blood 0.0.30, Git and GNU Make. Use Clang 19 on Linux. Run from the repository root.
+## Make targets
 
 - `make` builds `./bloody-sqlite`.
 - `make -j2 check` checks file sizes, types, native tests and the release build plus disk and CSV behaviour.
