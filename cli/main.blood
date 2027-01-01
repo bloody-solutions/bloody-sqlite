@@ -1,0 +1,115 @@
+namespace bloody_sqlite
+
+const TABLES_SQL: str = "SELECT name FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT GLOB 'sqlite_*' ORDER BY name"
+const SCHEMA_SQL: str = "SELECT sql || ';' AS sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'"
+
+/// Query SQLite files, inspect their structure or run a SQL script.
+@derive(cli.Command)
+priv struct Command {
+    @cli.Command(long: "read-only", help: "Open an existing file without write access")
+    priv read_only: bool
+    @cli.Command(help: "Use CSV output for a single query")
+    priv csv: bool
+    @cli.Command(help: "Print column names before rows")
+    priv header: bool
+    @cli.Command(help: "List user tables and views in name order")
+    priv tables: bool
+    @cli.Command(help: "Show the SQL definitions of user objects")
+    priv schema: bool
+    @cli.Command(help: "Execute multiple statements (incompatible with --csv and --read-only)")
+    priv script: bool
+    @cli.Command(positional: true, value_name: "DB", help: "Database path or :memory:")
+    priv db: str
+    @cli.Command(positional: true, value_name: "SQL", help: "One statement or a script (defaults to stdin)")
+    priv sql: Option<str>
+}
+
+fn csv_field(s: str) -> str {
+    if !(s.contains(",") || s.contains("\"") || s.contains("\r") || s.contains("\n")) { return s.clone() }
+    let escaped = std.text.replace(s, "\"", "\"\"")
+    "\"$escaped\""
+}
+
+fn print_row(fields: Vec<str>, csv: bool) needs { std.sys.Stdio } fails { bsqlite.Error } {
+    let line = std.bytes.Bytes.new()
+    for i in 0..fields.len() {
+        if i > 0 { line.push_str(if csv { "," } else { "\t" }) }
+        if csv { line.push_str(csv_field(fields[i])) } else { line.push_str(fields[i]) }
+    }
+    line.push_str(if csv { "\r\n" } else { "\n" })
+    let ok = try { std.sys.Stdio.write_out_or_broken_pipe(line.view_of())? } catch { _ => fail bsqlite.Error.Io }
+    if !ok { fail bsqlite.Error.BrokenPipe }
+}
+
+fn run_query(path: str, sql: str, read_only: bool, csv: bool, header: bool)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Random } fails { bsqlite.Error } {
+    let result = bloody_db.query(path, sql, read_only, [], std.u64.MAX)?
+    if header && result.columns.len() > 0 { print_row(result.columns, csv)? }
+    for row in result.rows {
+        let fields: Vec<str> = []
+        for value in row { fields.push(bloody_db.display(value, if csv { "" } else { "NULL" })) }
+        print_row(fields, csv)?
+    }
+}
+
+fn invalid(reason: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("bloody-sqlite: $reason")
+    2
+}
+
+priv fn dispatch(c: Command) -> u8
+    needs { std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error } {
+    if c.db == ":memory:" && (c.read_only || c.tables || c.schema) {
+        return invalid("--read-only, --tables and --schema require an existing database file")
+    }
+    if c.tables || c.schema {
+        if (c.tables && c.schema) || c.script || c.sql is .Some {
+            return invalid("use either --tables or --schema with a database and no SQL")
+        }
+        let query = if c.tables { TABLES_SQL } else { SCHEMA_SQL }
+        run_query(c.db, query, true, c.csv, c.header)?
+        return 0
+    }
+    if c.script && (c.csv || c.read_only) {
+        return invalid("--script cannot be combined with --csv or --read-only")
+    }
+    let sql = if c.sql is .Some(arg) { arg.clone() } else {
+        let bytes = try { std.sys.Stdio.read_all_bytes(134_217_728)? } catch {
+            _ => fail bsqlite.Error.Io,
+        }
+        let .Some(text) = (try bytes.to_str()).ok() else {
+            return invalid("expected UTF-8 SQL on stdin")
+        }
+        text
+    }
+    if sql.contains("\0") { return invalid("SQL cannot contain a NUL byte") }
+    if c.script {
+        let _ = bsqlite.execute_script_stdio(c.db, sql, c.header, std.sys.temp_dir())?
+    } else {
+        run_query(c.db, sql, c.read_only, c.csv, c.header)?
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        std.sys.Process.ignore_sigpipe()
+        let raw = std.os.args_bytes()
+        let command = try {
+            cli.parse_versioned_bytes<Command>("bloody-sqlite", "bloody-sqlite 0.1.0", raw.view_of())?
+        } catch { usage => return cli.report(move usage) }
+        try { dispatch(command)? } catch {
+            bsqlite.Error.BrokenPipe => 0u8,
+            err => {
+                std.sys.Stdio.eprintln("bloody-sqlite: ${bsqlite.error_text(err)}")
+                1u8
+            },
+        }
+    }
+}
+
+test "CSV quotes commas, newlines and double quotes" {
+    assert csv_field("Dublin") == "Dublin"
+    assert csv_field("a,\"b\"\n") == "\"a,\"\"b\"\"\n\""
+}
