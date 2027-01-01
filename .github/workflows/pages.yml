@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    uses: bloody-solutions/.github/.github/workflows/publish-docs.yml@a2dbce1a9b472a058b48907978ec3dca5734e1d4
+    uses: bloody-solutions/.github/.github/workflows/publish-docs.yml@7e347553014cbedb5db5d6a051725add1139b98b
 
   deploy:
     if: github.event.repository.private == false && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
