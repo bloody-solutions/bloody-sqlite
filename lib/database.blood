@@ -148,7 +148,7 @@ test "quoted names, storage types and binary literals" {
 }
 
 test "bind data, drain writes and distinguish empty results" {
-    provide { std.sys.MemFs, std.sys.Clock.Live, std.sys.Random.Live } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Random.Fixed } {
         let db = open(":memory:", false)?
         defer bsqlite.Database.close(move db)
         let _ = run(mut db, "CREATE TABLE t(id INTEGER PRIMARY KEY, label TEXT)", [], 0)?
