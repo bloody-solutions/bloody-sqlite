@@ -2,6 +2,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -22,8 +23,6 @@ jobs:
       parallel: true
 
   package:
-    needs: checks
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -44,6 +43,32 @@ jobs:
       - run: make -j2 package
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bloody-sqlite-linux-x64
-          path: bloody-sqlite-linux-x64.tar.gz
+          name: bloody-sqlite-packages
+          path: |
+            bloody-sqlite-*-linux-x86_64.tar.gz
+            bloody-db-*-source.tar.gz
           if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: bloody-sqlite-packages
+      - name: Publish the tested tag with every package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          files=("bloody-sqlite-$version-linux-x86_64.tar.gz" "bloody-db-$version-source.tar.gz")
+          for file in "${files[@]}"; do test -s "$file"; done
+          options=()
+          if [[ "$version" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "bloody-sqlite $GITHUB_REF_NAME" "${options[@]}" \
+            --notes "Linux x86-64 CLI and platform-independent Blood library. Query SQLite files, bind values and export CSV. First release. No migration needed." \
+            "${files[@]}"
